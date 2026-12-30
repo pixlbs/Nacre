@@ -1,6 +1,6 @@
 cask "nacre" do
-  version "0.1.0"
-  sha256 "7ff840cbf65a4df3cb359bc83caae9258e361fc1912632966b96edcf0e6a8423"
+  version "0.2.0"
+  sha256 "ce27536bea4f9867bb4565fc1fbc5d1a64393d8e4a0fab08b01ce7270819bce8"
 
   url "https://github.com/pixlbs/nacre/releases/download/v#{version}/Nacre-#{version}.zip"
   name "Nacre"
