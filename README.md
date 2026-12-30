@@ -78,6 +78,14 @@ Click **+** to add a host, or right-click one and choose **Edit…**.
 
 Change them in **Settings → Shortcuts**; only ⌘1–9 are fixed. While Nacre runs, ⌃Space doesn't reach programs in the terminal, so pick another key if you use it there. Nacre keeps running when you close its window; press ⌘Q to quit.
 
+## Connecting and lost connections
+
+While Nacre connects, the tab and a bar at the bottom show the progress, and tell you when a password, passphrase or code is needed. The tab turns green once you are logged in.
+
+When a server stops answering, its tab turns red within about 20 seconds and Nacre offers to reconnect. If your Mac itself has no network, you see that right away, and the session continues if the network is back in time.
+
+For this, Nacre adds `ServerAliveInterval 5`, `ServerAliveCountMax 3` and `ConnectTimeout 10` to its connections. Set your own values in your SSH config, for example under `Host *`, and those are used instead.
+
 ## Colors
 
 Nacre takes its colors from your Ghostty config, including light and dark pairs:
@@ -93,7 +101,7 @@ Changes to that file show up within a few seconds while Nacre is in front. After
 - Nacre never sees your passwords or keys. `ssh` and your agent handle them.
 - It has no analytics or crash reporting, and makes no connections of its own.
 - Links in the terminal open only if they are web or mail links.
-- Config files outside `~/.ssh/config` are used through a small generated config in `~/Library/Caches/be.pixel-labs.nacre/ssh`. It includes that file first, then your own config and the system's.
+- Nacre connects through a small generated config in `~/Library/Caches/be.pixel-labs.nacre/ssh`. It includes the host's file first, then your own config and the system's, and last the defaults for [lost connections](#connecting-and-lost-connections).
 
 ## If something goes wrong
 

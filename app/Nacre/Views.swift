@@ -144,20 +144,28 @@ struct FolderRow: View {
                 GroupIcon(isFile: folder.name.hasPrefix("~") || folder.name.hasPrefix("/"), open: expanded)
             }
                 .lineLimit(1).truncationMode(.middle)
+                // Only the label: on the group it would disable the hosts too.
+                .selectionDisabled()
         }
-        .selectionDisabled()
     }
 }
 
 struct HostRow: View {
+    @EnvironmentObject var model: AppModel
     let host: Host
     @ObservedObject private var theme = Theme.shared
+    @State private var hovered = false
+
+    private var selected: Bool { model.selectedHost == host.id }
 
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 1) {
-                Text(host.alias)
-                if let detail = host.detail { Text(detail).font(.caption).foregroundStyle(theme.detail) }
+                // On a selected row the system's color, which fits its highlight.
+                Text(host.alias).foregroundStyle(selected ? .primary : theme.text ?? .primary)
+                if let detail = host.detail {
+                    Text(detail).font(.caption).foregroundStyle(selected ? .primary : theme.detail)
+                }
             }
             .lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 4)
@@ -169,6 +177,15 @@ struct HostRow: View {
             }
         }
         .tag(host.id)
+        // Behind the whole row, so its edges react too. Same shape as the
+        // selection, which takes over when the row is selected.
+        .listRowBackground(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(hovered && !selected ? theme.hover : .clear)
+                .padding(.horizontal, 10)
+                .contentShape(Rectangle())
+                .onHover { hovered = $0 }
+        )
     }
 }
 
@@ -218,20 +235,26 @@ struct TabItem: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var session: Session
     @ObservedObject private var theme = Theme.shared
+    @ObservedObject private var network = NetworkStatus.shared
     let active: Bool
 
     var body: some View {
+        let state = session.state(networkDown: network.isDown)
         HStack(spacing: 6) {
-            StateMark(connected: session.connected)
+            StateMark(state: state)
             Button(session.host.alias) { model.currentID = session.id }.buttonStyle(.plain).lineLimit(1)
                 .fontWeight(active ? .semibold : .regular)
-                .foregroundStyle(active ? theme.heading : theme.detail)
+                .foregroundStyle(state.isProblem ? theme.problem : active ? theme.heading : theme.detail)
             Button { model.close(session) } label: { Image(systemName: "xmark").font(.caption2) }
                 .buttonStyle(.plain).foregroundStyle(.secondary)
                 .accessibilityLabel("Close \(session.host.alias)")
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
-        .overlay(alignment: .bottom) { if active { Rectangle().fill(.tint).frame(height: 2) } }
+        .overlay(alignment: .bottom) {
+            if active {
+                Rectangle().fill(state.isProblem ? AnyShapeStyle(theme.problem) : AnyShapeStyle(.tint)).frame(height: 2)
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture { model.currentID = session.id }
         .help(session.title.isEmpty ? session.host.alias : session.title)
@@ -242,21 +265,71 @@ struct SessionView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var session: Session
     @ObservedObject private var theme = Theme.shared
+    @ObservedObject private var network = NetworkStatus.shared
+
+    private var state: SessionState { session.state(networkDown: network.isDown) }
+
+    private var message: (title: String, detail: String) {
+        let name = session.host.alias
+        return switch state {
+        case .connecting: ("Connecting to \(name)…", session.host.detail ?? "")
+        case .waitingForInput: ("Waiting for you", "Type your password, passphrase or code in the terminal and press Enter.")
+        case .connected: ("", "")
+        case .offline: ("No network", "This Mac is offline. The session continues if the network is back in time.")
+        case .lost where network.isDown && !session.host.isThisMac:
+            ("Connection to \(name) lost", "This Mac is offline. Reconnect when the network is back.")
+        case .lost: ("No connection to \(name)", "It may be offline, or it refused the connection.")
+        case .ended: ("Disconnected", "The session on \(name) has ended.")
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             TerminalHost(terminal: session.terminal, background: theme.colors.background)
-            if !session.connected {
+                // On top: taking up room would resize the terminal during login.
+                .overlay(alignment: .bottom) {
+                    if state.isProgress { ProgressNote(state: state, title: message.title, detail: message.detail) }
+                }
+            if state != .connected && !state.isProgress {
                 HStack {
-                    StateMark(connected: false).accessibilityHidden(true)
-                    Text("Disconnected").fontWeight(.semibold).foregroundStyle(theme.problem)
+                    StateMark(state: state).accessibilityHidden(true)
+                    Text(message.title).fontWeight(.semibold).fixedSize()
+                    Text(message.detail).foregroundStyle(theme.heading).lineLimit(1).help(message.detail)
                     Spacer()
-                    Button("Reconnect") { model.reconnect(session) }
-                    Text("or press Enter").foregroundStyle(.secondary)
+                    if !session.connected {
+                        Button("Reconnect") { model.reconnect(session) }
+                        Text("or press Enter").foregroundStyle(theme.heading).fixedSize()
+                    }
                 }
                 .padding(10)
-                .background(theme.bar)
+                .background(state.isProblem ? theme.problemBar : theme.bar)
             }
+        }
+    }
+}
+
+struct ProgressNote: View {
+    let state: SessionState
+    let title: String
+    let detail: String
+    @ObservedObject private var theme = Theme.shared
+    @State private var visible = false
+
+    var body: some View {
+        HStack {
+            StateMark(state: state).accessibilityHidden(true)
+            Text(title).fontWeight(.semibold).fixedSize()
+            Text(detail).foregroundStyle(theme.heading).lineLimit(1).truncationMode(.middle)
+            Spacer()
+        }
+        .padding(10)
+        .background(theme.bar)
+        .opacity(visible ? 1 : 0)
+        .allowsHitTesting(false)
+        // A quick login shouldn't flash.
+        .task {
+            try? await Task.sleep(for: .milliseconds(400))
+            visible = true
         }
     }
 }

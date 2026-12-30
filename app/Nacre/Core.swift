@@ -14,6 +14,12 @@ struct Host: Codable, Identifiable, Hashable {
 
     var id: String { root + "\n" + alias }
 
+    /// Works without a network.
+    var isThisMac: Bool {
+        let address = hostname ?? alias
+        return address == "localhost" || address == "::1" || address.hasPrefix("127.")
+    }
+
     var detail: String? {
         guard hostname != nil || user != nil || port != nil else { return nil }
         return (user.map { $0 + "@" } ?? "") + (hostname ?? alias) + (port.map { ":" + $0 } ?? "")
@@ -75,8 +81,8 @@ enum Core {
         let launch: String
     }
 
-    static func command(for host: Host) throws -> Command {
-        struct Request: Encodable { let home: String, state_dir: String, root: String, alias: String }
+    static func command(for host: Host, statusFile: String = "") throws -> Command {
+        struct Request: Encodable { let home: String, state_dir: String, root: String, alias: String, status_file: String }
         // Not Application Support: for ProxyJump, ssh hands its -F path to a
         // shell unquoted, so a space in it breaks jump hosts. Files here are
         // rewritten on every connect, so losing the cache is harmless.
@@ -86,7 +92,8 @@ enum Core {
             home: NSHomeDirectory(),
             state_dir: caches.appendingPathComponent("be.pixel-labs.nacre/ssh").path,
             root: host.root,
-            alias: host.alias))
+            alias: host.alias,
+            status_file: statusFile))
     }
 
     struct NewHost: Encodable, Equatable {

@@ -96,15 +96,43 @@ struct AppName: View {
     }
 }
 
-/// Square state mark, like `ui-state`: filled when connected, split when not.
-/// The shape carries the meaning, so it works without color.
+/// Pixel UI's `ui-state` marks: filled when connected, split on a problem, and
+/// half filled while connecting. The shape carries the meaning, so it works
+/// without color.
 struct StateMark: View {
-    let connected: Bool
+    let state: SessionState
     @ObservedObject private var theme = Theme.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        Group {
+            if state == .connecting && !reduceMotion {
+                // Like `ui-busy`: the filled half jumps left and right.
+                TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: 0), by: 0.5)) { timeline in
+                    half(right: Int((timeline.date.timeIntervalSinceReferenceDate * 2).rounded()) % 2 == 1)
+                }
+            } else if state.isProgress {
+                half(right: false)
+            } else {
+                result
+            }
+        }
+        .frame(width: 10, height: 10)
+        .accessibilityLabel(state.label)
+    }
+
+    private func half(right: Bool) -> some View {
         Canvas { context, size in
-            guard !connected else {
+            let color = GraphicsContext.Shading.color(theme.tint ?? .accentColor)
+            let square = CGRect(origin: .zero, size: size)
+            context.stroke(Path(square.insetBy(dx: 0.75, dy: 0.75)), with: color, lineWidth: 1.5)
+            context.fill(Path(CGRect(x: right ? size.width / 2 : 0, y: 0, width: size.width / 2, height: size.height)), with: color)
+        }
+    }
+
+    private var result: some View {
+        Canvas { context, size in
+            guard state != .connected else {
                 return context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(theme.connected))
             }
             let part = size.width * 0.4
@@ -114,7 +142,5 @@ struct StateMark: View {
                 }
             }
         }
-        .frame(width: 8, height: 8)
-        .accessibilityLabel(connected ? "Connected" : "Disconnected")
     }
 }

@@ -8,7 +8,23 @@ final class Session: ObservableObject, Identifiable {
     @Published fileprivate(set) var host: Host
     @Published fileprivate(set) var terminal: TerminalView
     @Published fileprivate(set) var title = ""
+    /// ssh is running; `login` tells whether it got through.
     @Published fileprivate(set) var connected = true
+    @Published fileprivate(set) var login = LoginProgress.connecting
+    @Published fileprivate(set) var exitCode = 0
+
+    func state(networkDown: Bool) -> SessionState {
+        if connected {
+            if networkDown && !host.isThisMac { return .offline }
+            return switch login {
+            case .connecting: .connecting
+            case .waitingForInput: .waitingForInput
+            case .done: .connected
+            }
+        }
+        // ssh's own errors are always 255; otherwise it's the remote shell's.
+        return exitCode == 255 ? .lost : .ended
+    }
 
     fileprivate init(host: Host, terminal: TerminalView) {
         self.host = host
@@ -206,27 +222,33 @@ final class AppModel: ObservableObject {
     var current: Session? { sessions.first { $0.id == currentID } }
 
     func connect(_ host: Host) {
-        guard let terminal = makeTerminal(host) else { return }
+        guard let (terminal, statusFile) = makeTerminal(host) else { return }
         let session = Session(host: host, terminal: terminal)
-        attach(terminal, to: session)
+        attach(terminal, to: session, statusFile: statusFile)
+        watchLogin(of: session, statusFile: statusFile)
         sessions.append(session)
         currentID = session.id
     }
 
     func reconnect(_ session: Session) {
-        guard !session.connected, let terminal = makeTerminal(session.host) else { return }
+        guard !session.connected, let (terminal, statusFile) = makeTerminal(session.host) else { return }
         let old = session.terminal
-        attach(terminal, to: session)
+        attach(terminal, to: session, statusFile: statusFile)
         session.title = ""
         session.connected = true
+        session.login = .connecting
         session.terminal = terminal
+        watchLogin(of: session, statusFile: statusFile)
         old.close()
     }
 
-    private func makeTerminal(_ host: Host) -> TerminalView? {
+    private func makeTerminal(_ host: Host) -> (TerminalView, statusFile: URL)? {
+        let statusFile = FileManager.default.temporaryDirectory.appendingPathComponent("nacre-\(UUID().uuidString)")
         do {
-            let command = try Core.command(for: host).launch
-            if let app = GhosttyRuntime.shared.app, let view = TerminalView(app: app, command: command) { return view }
+            let command = try Core.command(for: host, statusFile: statusFile.path).launch
+            if let app = GhosttyRuntime.shared.app, let view = TerminalView(app: app, command: command) {
+                return (view, statusFile)
+            }
             error = "The terminal could not be started."
         } catch {
             self.error = "Can't connect to \(host.alias): \(error.localizedDescription)"
@@ -234,9 +256,33 @@ final class AppModel: ObservableObject {
         return nil
     }
 
-    private func attach(_ terminal: TerminalView, to session: Session) {
+    private func watchLogin(of session: Session, statusFile: URL) {
+        let terminal = session.terminal
+        Task { [weak session, weak terminal] in
+            // No longer needed then; the exit code creates it again.
+            defer { try? FileManager.default.removeItem(at: statusFile) }
+            // Servers end a login after 2 minutes. Later than that, it's a
+            // session without a terminal, such as `RequestTTY no`.
+            let end = ContinuousClock.now + .seconds(130)
+            while ContinuousClock.now < end {
+                try? await Task.sleep(for: .milliseconds(150))
+                guard let session, let terminal, session.connected, session.terminal === terminal else { return }
+                guard let login = LoginProgress(statusFile: statusFile) else { continue }
+                if session.login != login { session.login = login }
+                if login == .done { return }
+            }
+            if let session, let terminal, session.terminal === terminal { session.login = .done }
+        }
+    }
+
+    private func attach(_ terminal: TerminalView, to session: Session, statusFile: URL) {
         terminal.onTitle = { [weak session] in session?.title = $0 }
-        terminal.onExit = { [weak session] in session?.connected = false }
+        terminal.onExit = { [weak session] in
+            let status = try? String(contentsOf: statusFile, encoding: .utf8)
+            try? FileManager.default.removeItem(at: statusFile)
+            session?.exitCode = status.flatMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? 0
+            session?.connected = false
+        }
         terminal.onReconnect = { [weak self, weak session] in if let session { self?.reconnect(session) } }
         terminal.onCloseRequest = { [weak self, weak session] in if let session { self?.close(session) } }
     }

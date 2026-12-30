@@ -62,6 +62,11 @@ final class Theme: ObservableObject {
 
     var problem: Color { follows ? Color(nsColor: colors.hues[0]) : .red }
 
+    /// Behind a message about a problem.
+    var problemBar: AnyShapeStyle {
+        AnyShapeStyle(follows ? shade(colors.hues[0], isDark ? 0.25 : 0.15) : Color.red.opacity(0.15))
+    }
+
     /// Text on top of `tint`.
     var onTint: Color { follows && colors.blue.luminance > 0.55 ? .black : .white }
 
@@ -74,6 +79,9 @@ final class Theme: ObservableObject {
     var raised: AnyShapeStyle {
         follows ? AnyShapeStyle(shade(colors.foreground, 0.12)) : AnyShapeStyle(.quaternary)
     }
+
+    /// Row under the pointer. Fainter than a selected row.
+    var hover: Color { follows ? Color(nsColor: colors.foreground).opacity(0.06) : .primary.opacity(0.05) }
 
     /// Folder names. Mixed, not faded: `.secondary` is too faint on many themes.
     var heading: Color { follows ? shade(colors.foreground, 0.88) : .primary }
