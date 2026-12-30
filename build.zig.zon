@@ -1,0 +1,7 @@
+.{
+    .name = .nacre,
+    .version = "0.1.0", // x-release-please-version
+    .fingerprint = 0x9fa558d8048cb53,
+    .minimum_zig_version = "0.17.0",
+    .paths = .{ "build.zig", "build.zig.zon", "src", "include" },
+}

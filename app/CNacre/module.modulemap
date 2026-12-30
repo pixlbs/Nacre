@@ -1,0 +1,5 @@
+module CNacre {
+    header "../../include/nacre.h"
+    link "nacre"
+    export *
+}

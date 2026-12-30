@@ -1,0 +1,23 @@
+name: Package
+description: Tests, builds and zips Nacre into dist/. Needs a checkout with submodules.
+runs:
+  using: composite
+  steps:
+    - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+      with:
+        version: 0.17.1
+    - id: versions
+      shell: bash
+      run: |
+        echo "ghostty=$(git -C vendor/ghostty rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        echo "zig=$(zig version)" >> "$GITHUB_OUTPUT"
+        echo "xcode=$(xcodebuild -version | tail -1 | awk '{print $NF}')" >> "$GITHUB_OUTPUT"
+    # Compiling libghostty takes by far the longest and rarely changes.
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          vendor/ghostty/macos/GhosttyKit.xcframework
+          vendor/ghostty/zig-out/share
+        key: ghostty-${{ runner.arch }}-${{ steps.versions.outputs.ghostty }}-zig${{ steps.versions.outputs.zig }}-xcode${{ steps.versions.outputs.xcode }}-${{ hashFiles('scripts/build-ghostty.sh') }}
+    - shell: bash
+      run: ./scripts/package.sh
